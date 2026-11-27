@@ -77,8 +77,8 @@ run "web_instances_require_imdsv2_and_encrypted_gp3_disks" {
   }
 }
 
-# the health check is what the recovery numbers in the README assume
-run "the_health_check_is_what_the_recovery_numbers_in_the_readme_assume" {
+# the health check defaults are the ones every recorded run used (/health, 10 s, 2 failures); a change makes old numbers incomparable
+run "the_health_check_defaults_are_the_ones_the_recorded_runs_used" {
   command = apply
 
   assert {

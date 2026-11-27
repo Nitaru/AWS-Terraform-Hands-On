@@ -44,7 +44,7 @@ make demo-alarm                                # break every web instance, watch
 make destroy                                   # stop paying
 ```
 
-`make check` runs everything CI runs (`fmt`, `validate`, a Checkov security scan and 17 offline module tests) and needs no AWS account.
+`make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 17 offline module tests) and needs no AWS account.
 
 ## What it demonstrates
 
@@ -66,7 +66,7 @@ One real run in `eu-north-1`:
 
 | What | Result |
 |---|---|
-| Resources created | 37 |
+| Resources created | 37 in this first run; 44 since the alarms, SNS topic and dashboard were added (later runs) |
 | First `apply` | about 2.5 minutes before it failed (see below), 2 minutes for the retry |
 | Slowest resources | ALB 2m24s, NAT gateway 1m45s |
 | New instances passing ALB health checks | under a minute after launch |
@@ -91,11 +91,13 @@ explained the failed requests as the load balancer sending traffic to a dead tar
 has failed twice, and predicted that a 5 s interval would roughly halve them. **I tested that and it was wrong**
 ([docs/health-check-experiment.md](docs/health-check-experiment.md)): at 10 s, 10 of 322 requests failed between +2 s and +16 s; at 5 s,
 10 of 395 failed between +2 s and +15 s. The same number, so the health check is not what limits it
-(the failures also stop at about 9 s, before two 10 s checks could even fail). I did not find the real cause; the likely one is
+(the 502s stop at about 9 s, before two 10 s checks could even fail; the window runs to +16 s only because the last two failures were timeouts). I did not find the real cause; the likely one is
 the time between terminating an instance and the Auto Scaling group taking it out of the load balancer, which I did not measure.
 This is different from a planned rollout, where connection draining and
 the rolling refresh keep traffic clean. My [Kubernetes project](https://github.com/Nitaru/Kubernetes-Hands-On)
-covers the planned-rollout case with measured zero failed requests.
+measures the planned case: a canary release promoted with 0 failed product requests and no failed orders beyond the
+simulated payment rate (one run, [progressive delivery](https://github.com/Nitaru/Kubernetes-Hands-On/blob/main/docs/progressive-delivery.md)).
+Only the summary numbers of the AWS runs were kept, not the raw request logs, so they cannot be re-checked from this repository.
 
 ### Alarm test
 
@@ -166,18 +168,18 @@ delivered to a person, and one run is one run. My first attempt at this script w
 
 ## Module tests
 
-`modules/*/tests/*.tftest.hcl` hold 14 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
+`modules/*/tests/*.tftest.hcl` hold 17 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
 AWS provider, so they create nothing, cost nothing and need no credentials. They pin the properties that matter:
 the bastion's `admin_cidr` refuses `0.0.0.0/0` and anything that is not a CIDR, SSH to the web tier is allowed only from
 the bastion's security group, the web instances require IMDSv2 and encrypted gp3 disks, HTTP reaches them only from the
-load balancer, the health check is the one the recovery numbers below assume, and the NAT gateway and subnet layout
+load balancer, the health check keeps the settings every recorded run used, and the NAT gateway and subnet layout
 are what the README describes.
 
 To check that they can fail, I broke four of those properties on purpose in a scratch copy (IMDSv2 off, SSH from a CIDR
 instead of the bastion group, the `0.0.0.0/0` validation removed, public IPs on launch) and each break turned the
 matching test red. **Not covered:** anything about how real AWS behaves. A mock accepts whatever the configuration says,
-so these tests catch a configuration someone weakened, not an AWS service that behaves differently. The nine live checks
-in `make test` exist for that.
+so these tests catch a configuration someone weakened, not an AWS service that behaves differently. The 11 live checks
+in `make test` exist for that (11 with the default two web instances: one of them runs per instance).
 
 ## Layout
 
@@ -188,7 +190,8 @@ modules/network/    VPC, subnets, NAT, routes, flow logs
 modules/bastion/    hardened SSH entry point
 modules/app/        ALB, launch template, Auto Scaling Group, scaling policy
 scripts/            verify.sh (11 checks), demo-selfheal.sh, demo-alarm.sh
-.github/            CI: fmt, validate, Checkov, tflint
+.github/            CI: fmt, validate, Checkov, tflint, the module tests
+docs/               health-check-experiment.md
 ```
 
 ## Versions

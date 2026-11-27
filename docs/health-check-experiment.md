@@ -42,7 +42,7 @@ stand in for one).
 | 3. The baseline lands near the earlier result | **Yes in absolute terms** (10 failed requests now, 11 before), no in percentage (3.1% now, 5.2% before) for the reason above |
 | `desired_capacity`: plan shows a change after a manual scale-out, and no change with `ignore_changes` | **Confirmed both ways.** With the group set to 3 by hand: `~ desired_capacity = 3 -> 2` before the fix, `No changes` after it |
 
-**What this changes.** The README's explanation of the 5.2% was a guess and it was wrong, so it now says so. The failure window ends at about 9 s,
+**What this changes.** The README's explanation of the 5.2% was a guess and it was wrong, so it now says so. The 502s end at about 9 s (the window runs on to +15/16 s only because of the two timeouts),
 before two 10 s health checks could have failed, which points away from the health check. I did not find what does set it. The most likely
 candidate is the delay between terminating an instance and the Auto Scaling group deregistering it from the load balancer, but that is a hypothesis
 and nothing here measured it. The health check variables stay (defaults unchanged, 10 s and 5 s) because they cost nothing, but a shorter interval is not
