@@ -44,7 +44,7 @@ make demo-alarm                                # break every web instance, watch
 make destroy                                   # stop paying
 ```
 
-`make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 20 offline module tests) and needs no AWS account.
+`make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 21 offline module tests) and needs no AWS account.
 
 ## What it demonstrates
 
@@ -113,12 +113,32 @@ have fired and cleared. One run on 2026-11-18:
 
 The two alarms that had to fire did. The other three (instance 5xx, capacity, CPU) stayed OK, which is also right: nginx was
 stopped, so no instance returned 5xx, the group kept its instances until their health checks failed, and CPU was idle. The test fails if
-a required alarm never fires or one does not return to OK. **Not covered:** the SNS topic had no subscriber during that run, so nothing was
-delivered to a person. Since 2026-11-29 an optional `alarm_email` subscribes an address (checked by the module tests, not yet on a
-live stack, where AWS first sends a confirmation email), and one run is one run. My first attempt at this script was wrong in three ways (it needed bash 4,
+a required alarm never fires or one does not return to OK.
+
+**Delivery to a person, 2026-11-29.** With an email subscribed (`alarm_email`), the same test showed that **no alarm had ever been delivered**:
+every alarm action failed with `CloudWatch Alarms does not have authorization to access the SNS topic encryption key` (alarm history, 6 of 6
+actions). The topic was encrypted with the AWS-managed `alias/aws/sns` key, which CloudWatch is not allowed to use; on 2026-11-18 nobody
+noticed because the topic had no subscriber, and the alarms themselves changed state correctly. Fix: the topic now has its own KMS key whose
+policy lets CloudWatch use it for this account only, with a module test that fails if the topic goes back to the AWS-managed key or the
+policy loses CloudWatch. Re-run with the fix:
+
+| What | Before the fix | After the fix |
+|---|---|---|
+| Alarm actions in the alarm history | 6 of 6 `Failed to execute action` | 6 of 6 `Successfully executed action` |
+| Emails | none could be sent (every action failed) | ALARM for `elb-5xx` and `unhealthy-hosts`, then OK for both, at the times the alarm history shows (plus OK emails as the alarms first left "no data" after creation) |
+| `unhealthy-hosts` / `elb-5xx` went to ALARM | 199 s / 200 s | 241 s / 186 s |
+| Requests not answered with 200 | 169 of 725 | 141 of 839 |
+
+Both runs tonight took about 200 s for the alarms to fire, against 17 s and 43 s on 2026-11-18, with the same script, thresholds and health
+check settings. I did not find why. **Not covered:** one run each, email only (no paging), and the very first `verify.sh` after the fresh apply
+failed 2 of 11 checks (the SSH hardening ones) because the instances were still being configured; a second run a minute later passed 11 of 11. My first attempt at this script was wrong in three ways (it needed bash 4,
 `ssh` swallowed the second instance's address from stdin, and an alarm left over from the bootstrap hid the start state); all fixed.
 
 ## Things that went wrong, and what they taught me
+
+- **For eleven days the alarms could not reach anyone, and every test I had said they worked.** The alarms changed state correctly and
+  `demo-alarm` passed, but each notification failed on the topic's encryption key. The tests checked the alarm, not the delivery. It only showed
+  up once a real email was subscribed, and CloudWatch's alarm history named the cause exactly. Fixed with a dedicated KMS key (see Alarm test).
 
 - **On a fresh apply the first web instances can boot before the NAT route exists.** The Auto Scaling group was created 19 s into the apply, the NAT
   gateway only after 1m55s, so the first two instances had no way out to install nginx. The console showed `Failed to run module scripts_user`, both
@@ -169,12 +189,12 @@ live stack, where AWS first sends a confirmation email), and one run is one run.
 
 ## Module tests
 
-`modules/*/tests/*.tftest.hcl` hold 20 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
+`modules/*/tests/*.tftest.hcl` hold 21 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
 AWS provider, so they create nothing, cost nothing and need no credentials. They pin the properties that matter:
 the bastion's `admin_cidr` refuses `0.0.0.0/0` and anything that is not a CIDR, SSH to the web tier is allowed only from
 the bastion's security group, the web instances require IMDSv2 and encrypted gp3 disks, HTTP reaches them only from the
 load balancer, the health check keeps the settings every recorded run used, the NAT gateway and subnet layout
-are what the README describes, and an alarm email is subscribed only when one is set (a malformed one is refused).
+are what the README describes, an alarm email is subscribed only when one is set (a malformed one is refused), and the alarm topic uses a key CloudWatch may use.
 
 To check that they can fail, I broke four of those properties on purpose in a scratch copy (IMDSv2 off, SSH from a CIDR
 instead of the bastion group, the `0.0.0.0/0` validation removed, public IPs on launch) and each break turned the
