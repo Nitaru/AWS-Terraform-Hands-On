@@ -145,3 +145,54 @@ run "user_facing_error_alarms_use_the_expected_thresholds" {
     error_message = "the unhealthy-host alarm changed"
   }
 }
+
+run "no_alarm_email_means_no_subscription" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alarm_email) == 0
+    error_message = "a subscription was created without an alarm_email"
+  }
+}
+
+run "an_alarm_email_is_subscribed_to_the_alarm_topic" {
+  command = plan
+
+  variables {
+    alarm_email = "someone@example.com"
+  }
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alarm_email) == 1 && aws_sns_topic_subscription.alarm_email[0].protocol == "email" && aws_sns_topic_subscription.alarm_email[0].endpoint == "someone@example.com"
+    error_message = "alarm_email is not subscribed to the alarm topic by email"
+  }
+}
+
+run "a_malformed_alarm_email_is_refused" {
+  command = plan
+
+  variables {
+    alarm_email = "not-an-email"
+  }
+
+  expect_failures = [var.alarm_email]
+}
+
+run "cloudwatch_may_use_the_alarm_topic_key" {
+  command = apply
+
+  assert {
+    condition     = aws_sns_topic.alarms.kms_master_key_id == aws_kms_key.alarms.arn
+    error_message = "the alarm topic must use its own key: CloudWatch cannot use the AWS-managed alias/aws/sns key"
+  }
+  assert {
+    condition = anytrue([for st in jsondecode(aws_kms_key.alarms.policy).Statement :
+      try(st.Principal.Service, "") == "cloudwatch.amazonaws.com" && contains(st.Action, "kms:GenerateDataKey*") && contains(st.Action, "kms:Decrypt")
+    ])
+    error_message = "the key policy must let CloudWatch use the key, or alarm actions fail"
+  }
+  assert {
+    condition     = aws_kms_key.alarms.enable_key_rotation
+    error_message = "key rotation must stay on"
+  }
+}

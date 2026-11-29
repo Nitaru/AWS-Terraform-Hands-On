@@ -34,7 +34,18 @@ variable "health_check_timeout" {
   default     = 5
 }
 
+variable "alarm_email" {
+  description = "Where alarm emails go. Empty means no subscription (the alarms still change state, nobody is told)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.alarm_email == "" || can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", var.alarm_email))
+    error_message = "alarm_email must be empty or an email address."
+  }
+}
+
 data "aws_region" "current" {}
+data "aws_caller_identity" "current" {}
 
 data "aws_ssm_parameter" "ubuntu" {
   name = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
@@ -257,9 +268,47 @@ output "web_security_group_id" { value = aws_security_group.web.id }
 # Before this, the only monitoring was VPC flow logs. These alarms watch what users feel (5xx from the load balancer or
 # the instances), what the load balancer knows (unhealthy targets) and what the Auto Scaling group holds (capacity).
 
+# The topic is encrypted with its own key. It used to use the AWS-managed alias/aws/sns key, and CloudWatch is not allowed
+# to use that one: every alarm action failed with "CloudWatch Alarms does not have authorization to access the SNS topic
+# encryption key" (alarm history, 2026-11-29), so no alarm ever reached anyone. Nobody noticed until an email was subscribed.
+resource "aws_kms_key" "alarms" {
+  description             = "${var.name}: encrypts the alarm SNS topic; CloudWatch alarms may use it"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AccountAdministers"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      {
+        Sid       = "CloudWatchAlarmsPublishToTheTopic"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey*"]
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+      },
+    ]
+  })
+}
+
 resource "aws_sns_topic" "alarms" {
   name              = "${var.name}-alarms"
-  kms_master_key_id = "alias/aws/sns"
+  kms_master_key_id = aws_kms_key.alarms.arn
+}
+
+# Email is the one receiver that needs no extra service. AWS sends a confirmation email first; until the link in it is
+# clicked the subscription stays "PendingConfirmation" and nothing is delivered.
+resource "aws_sns_topic_subscription" "alarm_email" {
+  count     = var.alarm_email == "" ? 0 : 1
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alarm_email
 }
 
 locals {

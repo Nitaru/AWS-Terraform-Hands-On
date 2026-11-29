@@ -25,6 +25,12 @@ variable "health_check_interval" {
   default     = 10
 }
 
+variable "alarm_email" {
+  description = "Where alarm emails go (empty: none). Keep it in terraform.tfvars, which is git-ignored."
+  type        = string
+  default     = ""
+}
+
 variable "health_check_timeout" {
   description = "Seconds to wait for one health check answer; must be below the interval"
   type        = number
