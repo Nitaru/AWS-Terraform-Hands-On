@@ -197,7 +197,16 @@ the plan's own lock file in the state bucket. Pull requests from forks get no OI
 are repository variables, not files in Git. Set up once with `make github-oidc BUCKET=<state bucket>`; it lives outside `envs/dev`,
 so `make destroy` leaves it alone. It costs nothing.
 
-PLACEHOLDER_OIDC_RESULTS
+Checked on 2026-11-29:
+
+| Check | Result |
+|---|---|
+| A pull request gets AWS credentials and a real plan | yes: `Plan: 45 to add` (the stack was destroyed, and CI subscribes no alarm email, so 45 and not 46), taking and releasing the state lock |
+| The role cannot change anything | every run asks EC2 for a `--dry-run` launch and fails the job unless AWS answers `UnauthorizedOperation`; it does. The same call as the admin user answers `DryRunOperation` (allowed), so the check can tell the two apart |
+| What went wrong first | AWS refused every token: this repository issues GitHub's *immutable* subject (`repo:Nitaru@<owner id>/AWS-Terraform-Hands-On@<repo id>:...`), not `repo:Nitaru/AWS-Terraform-Hands-On:...`. CloudTrail's record of the refused call showed the real claim; the trust now uses the immutable form, which also stops a re-created repository with the same name from using the role. My first read-only check was wrong too: a made-up image ID made EC2 fail on the image before it checked permissions |
+
+**Not covered:** `apply` from CI (it still runs by hand with admin credentials), and a plan comment on the pull request itself (the plan is in the
+run summary). The IAM policy simulator returned `explicitDeny` with no matching statement even for reads the real run performed, so it was not used as evidence.
 
 ## Module tests
 
