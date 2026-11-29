@@ -209,6 +209,22 @@ Checked on 2026-11-29:
 **Not covered:** `apply` from CI (it still runs by hand with admin credentials), and a plan comment on the pull request itself (the plan is in the
 run summary). The IAM policy simulator returned `explicitDeny` with no matching statement even for reads the real run performed, so it was not used as evidence.
 
+## Cost of a pull request (Infracost)
+
+[`cost.yml`](.github/workflows/cost.yml) prices `envs/dev` with Infracost twice on every pull request, as on the base branch and as the
+pull request leaves it, and writes both monthly totals and the difference to the run summary. It reads the Terraform code only (no AWS
+access) and uses the `INFRACOST_API_KEY` repository secret, so pull requests from forks, which get no secrets, are skipped.
+
+Checked on 2026-11-30:
+
+| Check | Result |
+|---|---|
+| The whole stack, left running all month | **$87.51** at list prices: NAT gateway $33.58, load balancer $17.48, the three t3.micro instances, detailed monitoring, the dashboard, five alarms and the alarm KMS key ($1). That is about $0.12 an hour, which matches the hand estimate in Measured results |
+| A change is priced | a throwaway pull request moving the web instances from t3.micro to t3.small showed **+$15.77/month** ($87.51 to $103.28), exactly the price of two t3.micro instances for a month, with the change named per resource. It was closed without merging |
+
+**Not covered:** usage-based charges (NAT and load balancer traffic, CloudWatch log volume, KMS and SNS requests) are listed by Infracost
+but not estimated, because no usage file says how much traffic to expect; prices are list prices in eu-north-1, not the bill.
+
 ## Module tests
 
 `modules/*/tests/*.tftest.hcl` hold 21 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
@@ -234,7 +250,8 @@ modules/network/    VPC, subnets, NAT, routes, flow logs
 modules/bastion/    hardened SSH entry point
 modules/app/        ALB, launch template, Auto Scaling Group, scaling policy
 scripts/            verify.sh (11 checks), demo-selfheal.sh, demo-alarm.sh
-.github/            CI: fmt, validate, Checkov, tflint, the module tests; plan.yml: terraform plan on pull requests through OIDC
+.github/            CI: fmt, validate, Checkov, tflint, the module tests; plan.yml: terraform plan on pull requests through OIDC;
+                    cost.yml: Infracost on pull requests
 docs/               health-check-experiment.md
 ```
 
