@@ -1,0 +1,61 @@
+name: plan
+
+# terraform plan for envs/dev on pull requests, against the real account and state, with no stored AWS keys: GitHub's OIDC token
+# is exchanged for short-lived credentials of a read-only role (bootstrap/github-oidc). The role trusts only this repository's
+# pull requests and main branch. The plan goes to the run summary.
+on:
+  pull_request:
+    paths: ["envs/**", "modules/**", ".github/workflows/plan.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # lets the job ask GitHub for an OIDC token
+
+concurrency:
+  group: plan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    # Pull requests from forks get no OIDC token, so they could not reach AWS anyway; skip them instead of failing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.15.3
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: eu-north-1
+      - name: the role is read-only (a dry-run launch must be refused)
+        shell: bash
+        run: |
+          # --dry-run asks EC2 "would this be allowed?" without doing anything: DryRunOperation means yes, UnauthorizedOperation no.
+          # The image must exist (EC2 checks it before permissions), so use the Ubuntu image the stack itself uses.
+          ami=$(aws ssm get-parameter --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id --query Parameter.Value --output text)
+          out=$(aws ec2 run-instances --dry-run --image-id "$ami" --instance-type t3.micro 2>&1 || true)
+          echo "$out" | grep -q UnauthorizedOperation || { echo "expected UnauthorizedOperation, got: $out"; exit 1; }
+          echo "refused, as it should be"
+      - name: plan
+        working-directory: envs/dev
+        shell: bash
+        env:
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          # Documentation-range address and a throwaway key: the real values live only in the git-ignored terraform.tfvars,
+          # so on a live stack the plan also shows these two differing from what is deployed.
+          TF_VAR_admin_cidr: 203.0.113.10/32
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/ci_key"
+          TF_VAR_public_key=$(cat "$RUNNER_TEMP/ci_key.pub")
+          export TF_VAR_public_key
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="region=eu-north-1"
+          terraform plan -input=false -no-color -lock-timeout=60s | tee "$RUNNER_TEMP/plan.txt"
+          {
+            echo '## terraform plan (envs/dev)'
+            echo '```'
+            grep -E '^(Plan:|No changes)| will be (created|destroyed|updated in-place)| must be replaced' "$RUNNER_TEMP/plan.txt" | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

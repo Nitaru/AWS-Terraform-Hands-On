@@ -5,7 +5,7 @@ BUCKET ?=
 REGION ?= eu-north-1
 ENV    := envs/dev
 
-.PHONY: check fmt validate scan test-modules bootstrap init plan apply test demo-alarm destroy
+.PHONY: check fmt validate scan test-modules bootstrap github-oidc init plan apply test demo-alarm destroy
 
 check: fmt validate scan test-modules   ## everything CI runs, no AWS needed
 
@@ -25,6 +25,10 @@ test-modules:      ## offline `terraform test` for each module, AWS provider moc
 bootstrap:
 	@test -n "$(BUCKET)" || (echo "set BUCKET=<globally unique name>"; exit 1)
 	cd bootstrap && terraform init -input=false && terraform apply -var bucket_name=$(BUCKET) -var region=$(REGION)
+
+github-oidc:       ## one-time: let GitHub Actions run plan through OIDC (read-only role, no stored keys)
+	@test -n "$(BUCKET)" || (echo "set BUCKET=<same bucket as bootstrap>"; exit 1)
+	cd bootstrap/github-oidc && terraform init -input=false -reconfigure -backend-config="bucket=$(BUCKET)" -backend-config="region=$(REGION)" && terraform apply -var state_bucket=$(BUCKET) -var region=$(REGION)
 
 init:
 	@test -n "$(BUCKET)" || (echo "set BUCKET=<same bucket as bootstrap>"; exit 1)
