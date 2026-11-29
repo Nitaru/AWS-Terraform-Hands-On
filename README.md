@@ -133,7 +133,7 @@ policy loses CloudWatch. Re-run with the fix:
 | `unhealthy-hosts` / `elb-5xx` went to ALARM | 199 s / 200 s | 241 s / 186 s |
 | Requests not answered with 200 | 169 of 725 | 141 of 839 |
 
-Both runs tonight took about 200 s for the alarms to fire, against 17 s and 43 s on 2026-11-18, with the same script, thresholds and health
+Both runs on 2026-11-29 took about 200 s for the alarms to fire, against 17 s and 43 s on 2026-11-18, with the same script, thresholds and health
 check settings. I did not find why. **Not covered:** one run each, email only (no paging), and the very first `verify.sh` after the fresh apply
 failed 2 of 11 checks (the SSH hardening ones) because the instances were still being configured; a second run a minute later passed 11 of 11. My first attempt at this script was wrong in three ways (it needed bash 4,
 `ssh` swallowed the second instance's address from stdin, and an alarm left over from the bootstrap hid the start state); all fixed.
