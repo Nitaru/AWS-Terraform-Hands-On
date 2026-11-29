@@ -28,9 +28,19 @@ variable "region" {
 }
 
 variable "github_repository" {
-  description = "owner/name of the only repository allowed to assume the role"
+  description = "owner/name of the only repository allowed to assume the role (used in descriptions)"
   type        = string
   default     = "Nitaru/AWS-Terraform-Hands-On"
+}
+
+# The repository issues "immutable" subjects: owner and repository IDs next to the names, so a renamed or re-created repository
+# with the same name cannot assume the role. Read it with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+# (sub_claim_prefix). The first version used the plain "repo:owner/name" form and AWS refused every token (CloudTrail showed the
+# real subject), see the README.
+variable "github_subject_prefix" {
+  description = "The token's sub claim up to the context, as GitHub issues it for this repository"
+  type        = string
+  default     = "repo:Nitaru@91903324/AWS-Terraform-Hands-On@1458251808"
 }
 
 variable "state_bucket" {
@@ -56,8 +66,8 @@ resource "aws_iam_role" "plan" {
       Condition = {
         StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
         StringLike = { "token.actions.githubusercontent.com:sub" = [
-          "repo:${var.github_repository}:pull_request",
-          "repo:${var.github_repository}:ref:refs/heads/main",
+          "${var.github_subject_prefix}:pull_request",
+          "${var.github_subject_prefix}:ref:refs/heads/main",
         ] }
       }
     }]
