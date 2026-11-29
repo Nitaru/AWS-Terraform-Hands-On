@@ -30,6 +30,13 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: eu-north-1
+      - name: the role is read-only (a dry-run launch must be refused)
+        shell: bash
+        run: |
+          # --dry-run asks EC2 "would this be allowed?" without doing anything: DryRunOperation means yes, UnauthorizedOperation no.
+          out=$(aws ec2 run-instances --dry-run --image-id ami-12345678 --instance-type t3.micro 2>&1 || true)
+          echo "$out" | grep -q UnauthorizedOperation || { echo "expected UnauthorizedOperation, got: $out"; exit 1; }
+          echo "refused, as it should be"
       - name: plan
         working-directory: envs/dev
         shell: bash
