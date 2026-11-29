@@ -13,7 +13,7 @@ variable "bastion_sg_id" { type = string }
 variable "key_name" { type = string }
 variable "instance_type" {
   type    = string
-  default = "t3.micro"
+  default = "t3.small"
 }
 variable "min_size" {
   type    = number
