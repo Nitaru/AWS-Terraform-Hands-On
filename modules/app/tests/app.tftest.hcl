@@ -145,3 +145,35 @@ run "user_facing_error_alarms_use_the_expected_thresholds" {
     error_message = "the unhealthy-host alarm changed"
   }
 }
+
+run "no_alarm_email_means_no_subscription" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alarm_email) == 0
+    error_message = "a subscription was created without an alarm_email"
+  }
+}
+
+run "an_alarm_email_is_subscribed_to_the_alarm_topic" {
+  command = plan
+
+  variables {
+    alarm_email = "someone@example.com"
+  }
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alarm_email) == 1 && aws_sns_topic_subscription.alarm_email[0].protocol == "email" && aws_sns_topic_subscription.alarm_email[0].endpoint == "someone@example.com"
+    error_message = "alarm_email is not subscribed to the alarm topic by email"
+  }
+}
+
+run "a_malformed_alarm_email_is_refused" {
+  command = plan
+
+  variables {
+    alarm_email = "not-an-email"
+  }
+
+  expect_failures = [var.alarm_email]
+}

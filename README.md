@@ -44,7 +44,7 @@ make demo-alarm                                # break every web instance, watch
 make destroy                                   # stop paying
 ```
 
-`make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 17 offline module tests) and needs no AWS account.
+`make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 20 offline module tests) and needs no AWS account.
 
 ## What it demonstrates
 
@@ -113,8 +113,9 @@ have fired and cleared. One run on 2026-11-18:
 
 The two alarms that had to fire did. The other three (instance 5xx, capacity, CPU) stayed OK, which is also right: nginx was
 stopped, so no instance returned 5xx, the group kept its instances until their health checks failed, and CPU was idle. The test fails if
-a required alarm never fires or one does not return to OK. **Not covered:** the SNS topic has no subscriber, so nothing was actually
-delivered to a person, and one run is one run. My first attempt at this script was wrong in three ways (it needed bash 4,
+a required alarm never fires or one does not return to OK. **Not covered:** the SNS topic had no subscriber during that run, so nothing was
+delivered to a person. Since 2026-11-29 an optional `alarm_email` subscribes an address (checked by the module tests, not yet on a
+live stack, where AWS first sends a confirmation email), and one run is one run. My first attempt at this script was wrong in three ways (it needed bash 4,
 `ssh` swallowed the second instance's address from stdin, and an alarm left over from the bootstrap hid the start state); all fixed.
 
 ## Things that went wrong, and what they taught me
@@ -168,12 +169,12 @@ delivered to a person, and one run is one run. My first attempt at this script w
 
 ## Module tests
 
-`modules/*/tests/*.tftest.hcl` hold 17 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
+`modules/*/tests/*.tftest.hcl` hold 20 `terraform test` checks, run by `make test-modules` and in CI. They use a mocked
 AWS provider, so they create nothing, cost nothing and need no credentials. They pin the properties that matter:
 the bastion's `admin_cidr` refuses `0.0.0.0/0` and anything that is not a CIDR, SSH to the web tier is allowed only from
 the bastion's security group, the web instances require IMDSv2 and encrypted gp3 disks, HTTP reaches them only from the
-load balancer, the health check keeps the settings every recorded run used, and the NAT gateway and subnet layout
-are what the README describes.
+load balancer, the health check keeps the settings every recorded run used, the NAT gateway and subnet layout
+are what the README describes, and an alarm email is subscribed only when one is set (a malformed one is refused).
 
 To check that they can fail, I broke four of those properties on purpose in a scratch copy (IMDSv2 off, SSH from a CIDR
 instead of the bastion group, the `0.0.0.0/0` validation removed, public IPs on launch) and each break turned the

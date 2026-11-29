@@ -64,4 +64,5 @@ module "app" {
   key_name              = module.bastion.key_name
   health_check_interval = var.health_check_interval
   health_check_timeout  = var.health_check_timeout
+  alarm_email           = var.alarm_email
 }

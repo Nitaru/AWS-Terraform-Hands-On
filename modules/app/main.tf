@@ -34,6 +34,16 @@ variable "health_check_timeout" {
   default     = 5
 }
 
+variable "alarm_email" {
+  description = "Where alarm emails go. Empty means no subscription (the alarms still change state, nobody is told)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.alarm_email == "" || can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", var.alarm_email))
+    error_message = "alarm_email must be empty or an email address."
+  }
+}
+
 data "aws_region" "current" {}
 
 data "aws_ssm_parameter" "ubuntu" {
@@ -260,6 +270,15 @@ output "web_security_group_id" { value = aws_security_group.web.id }
 resource "aws_sns_topic" "alarms" {
   name              = "${var.name}-alarms"
   kms_master_key_id = "alias/aws/sns"
+}
+
+# Email is the one receiver that needs no extra service. AWS sends a confirmation email first; until the link in it is
+# clicked the subscription stays "PendingConfirmation" and nothing is delivered.
+resource "aws_sns_topic_subscription" "alarm_email" {
+  count     = var.alarm_email == "" ? 0 : 1
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alarm_email
 }
 
 locals {
