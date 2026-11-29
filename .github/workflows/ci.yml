@@ -19,7 +19,7 @@ jobs:
         run: terraform fmt -check -recursive
       - name: validate
         run: |
-          for d in bootstrap envs/dev; do
+          for d in bootstrap bootstrap/github-oidc envs/dev; do
             (cd "$d" && terraform init -backend=false -input=false && terraform validate)
           done
       - name: module tests (AWS provider mocked)

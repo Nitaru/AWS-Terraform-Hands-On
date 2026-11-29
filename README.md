@@ -184,8 +184,20 @@ failed 2 of 11 checks (the SSH hardening ones) because the instances were still 
 | Open SSH port on the bastion | SSM Session Manager and no inbound port |
 | Flow logs not KMS-encrypted | Customer-managed KMS key |
 | Single NAT gateway | One per AZ |
-| Admin-wide credentials used for the demo | A scoped Terraform role, and GitHub Actions authenticating through OIDC to run `plan` on pull requests |
+| Admin-wide credentials used for the demo | A scoped Terraform role for `apply` (CI already plans through OIDC with a read-only role, see below) |
 | ALB deletion protection off | On, so the demo is the only exception |
+
+## Plans in pull requests (OIDC, no stored keys)
+
+Every pull request that touches `envs/` or `modules/` gets a real `terraform plan` against the account and its state, in the run summary of
+[`plan.yml`](.github/workflows/plan.yml). There are no AWS keys in GitHub: the job asks GitHub for an OIDC token, and AWS exchanges it for
+one hour of credentials for `github-actions-terraform-plan`, a role defined in [`bootstrap/github-oidc`](bootstrap/github-oidc/main.tf).
+The role trusts only this repository's pull requests and `main` branch, can read (`ReadOnlyAccess`), and can write exactly one object:
+the plan's own lock file in the state bucket. Pull requests from forks get no OIDC token and are skipped. The role ARN and bucket name
+are repository variables, not files in Git. Set up once with `make github-oidc BUCKET=<state bucket>`; it lives outside `envs/dev`,
+so `make destroy` leaves it alone. It costs nothing.
+
+PLACEHOLDER_OIDC_RESULTS
 
 ## Module tests
 
@@ -206,12 +218,13 @@ in `make test` exist for that (11 with the default two web instances: one of the
 
 ```
 bootstrap/          S3 bucket for Terraform state (run once, keeps local state)
+bootstrap/github-oidc/  GitHub OIDC provider and the read-only plan role (state in the bucket)
 envs/dev/           the environment: wires the modules together
 modules/network/    VPC, subnets, NAT, routes, flow logs
 modules/bastion/    hardened SSH entry point
 modules/app/        ALB, launch template, Auto Scaling Group, scaling policy
 scripts/            verify.sh (11 checks), demo-selfheal.sh, demo-alarm.sh
-.github/            CI: fmt, validate, Checkov, tflint, the module tests
+.github/            CI: fmt, validate, Checkov, tflint, the module tests; plan.yml: terraform plan on pull requests through OIDC
 docs/               health-check-experiment.md
 ```
 
