@@ -41,8 +41,8 @@ jobs:
           infracost breakdown --path base/envs/dev $VARS --format json --out-file "$RUNNER_TEMP/base.json"
           # shellcheck disable=SC2086
           infracost diff --path change/envs/dev $VARS --compare-to "$RUNNER_TEMP/base.json" --format json --out-file "$RUNNER_TEMP/diff.json"
-          infracost output --path "$RUNNER_TEMP/diff.json" --format table --out-file "$RUNNER_TEMP/diff.txt"
-          python3 - "$RUNNER_TEMP/diff.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          infracost output --path "$RUNNER_TEMP/diff.json" --format diff --out-file "$RUNNER_TEMP/diff.txt"
+          python3 - "$RUNNER_TEMP/diff.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import json, sys
           d = json.load(open(sys.argv[1]))
           f = lambda v: "$%.2f" % float(v or 0)
@@ -54,5 +54,5 @@ jobs:
           print("| with this change | %s |" % f(d.get("totalMonthlyCost")))
           print("| difference | %s |" % f(d.get("diffTotalMonthlyCost")))
           PY
-          { echo; echo '<details><summary>Per resource</summary>'; echo; echo '```'; cat "$RUNNER_TEMP/diff.txt"; echo '```'; echo '</details>'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo; echo '<details><summary>What changes, per resource</summary>'; echo; echo '```'; cat "$RUNNER_TEMP/diff.txt"; echo '```'; echo '</details>'; } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/diff.txt"
