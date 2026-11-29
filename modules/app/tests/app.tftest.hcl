@@ -177,3 +177,22 @@ run "a_malformed_alarm_email_is_refused" {
 
   expect_failures = [var.alarm_email]
 }
+
+run "cloudwatch_may_use_the_alarm_topic_key" {
+  command = apply
+
+  assert {
+    condition     = aws_sns_topic.alarms.kms_master_key_id == aws_kms_key.alarms.arn
+    error_message = "the alarm topic must use its own key: CloudWatch cannot use the AWS-managed alias/aws/sns key"
+  }
+  assert {
+    condition = anytrue([for st in jsondecode(aws_kms_key.alarms.policy).Statement :
+      try(st.Principal.Service, "") == "cloudwatch.amazonaws.com" && contains(st.Action, "kms:GenerateDataKey*") && contains(st.Action, "kms:Decrypt")
+    ])
+    error_message = "the key policy must let CloudWatch use the key, or alarm actions fail"
+  }
+  assert {
+    condition     = aws_kms_key.alarms.enable_key_rotation
+    error_message = "key rotation must stay on"
+  }
+}
