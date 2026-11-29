@@ -44,6 +44,10 @@ make demo-alarm                                # break every web instance, watch
 make destroy                                   # stop paying
 ```
 
+Optional: set `alarm_email` in `terraform.tfvars` and click the confirmation link AWS sends, to receive the alarms. Once per account,
+`make github-oidc BUCKET=<same-name>` lets pull requests run `terraform plan` through OIDC (see below); the Infracost check needs an
+`INFRACOST_API_KEY` repository secret.
+
 `make check` runs what CI runs except tflint (`fmt`, `validate`, a Checkov security scan and 21 offline module tests) and needs no AWS account.
 
 ## What it demonstrates
@@ -66,7 +70,7 @@ One real run in `eu-north-1`:
 
 | What | Result |
 |---|---|
-| Resources created | 37 in this first run; 44 since the alarms, SNS topic and dashboard were added (later runs) |
+| Resources created | 37 in this first run; 44 once the alarms, SNS topic and dashboard were added; 45 with the alarm KMS key, 46 with an alarm email (2026-11-29: apply in 289 s, destroy in 174 s) |
 | First `apply` | about 2.5 minutes before it failed (see below), 2 minutes for the retry |
 | Slowest resources | ALB 2m24s, NAT gateway 1m45s |
 | New instances passing ALB health checks | under a minute after launch |
