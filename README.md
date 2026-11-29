@@ -202,6 +202,7 @@ Checked on 2026-11-29:
 | Check | Result |
 |---|---|
 | A pull request gets AWS credentials and a real plan | yes: `Plan: 45 to add` (the stack was destroyed, and CI subscribes no alarm email, so 45 and not 46), taking and releasing the state lock |
+| Only pull requests and `main` can assume it | the same workflow started by hand from `main` got credentials; started from another branch, AWS refused with `Not authorized to perform sts:AssumeRoleWithWebIdentity` |
 | The role cannot change anything | every run asks EC2 for a `--dry-run` launch and fails the job unless AWS answers `UnauthorizedOperation`; it does. The same call as the admin user answers `DryRunOperation` (allowed), so the check can tell the two apart |
 | What went wrong first | AWS refused every token: this repository issues GitHub's *immutable* subject (`repo:Nitaru@<owner id>/AWS-Terraform-Hands-On@<repo id>:...`), not `repo:Nitaru/AWS-Terraform-Hands-On:...`. CloudTrail's record of the refused call showed the real claim; the trust now uses the immutable form, which also stops a re-created repository with the same name from using the role. My first read-only check was wrong too: a made-up image ID made EC2 fail on the image before it checked permissions |
 
