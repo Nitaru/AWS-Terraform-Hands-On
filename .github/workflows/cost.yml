@@ -1,0 +1,58 @@
+name: cost
+
+# What a pull request does to the monthly bill: Infracost prices envs/dev as it is on the base branch and as the pull request leaves
+# it, and writes both totals and the difference to the run summary. It reads the Terraform code only; no AWS access is needed.
+# Usage-based charges (NAT and load balancer traffic, log volume) are not in the estimate unless a usage file says how much.
+on:
+  pull_request:
+    paths: ["envs/**", "modules/**", ".github/workflows/cost.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    # Secrets are not passed to pull requests from forks, so they cannot be priced; skip them instead of failing.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      # The two required inputs have no default; their values do not change the price.
+      VARS: --terraform-var admin_cidr=203.0.113.10/32 --terraform-var public_key=ssh-ed25519_placeholder
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: change
+      - uses: infracost/actions/setup@a5783eb98adc93aa7a0049fce0abb06fdd30770a # v5.0.1
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+      - name: price the base branch and the change
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086  # VARS is a list of flags
+          infracost breakdown --path base/envs/dev $VARS --format json --out-file "$RUNNER_TEMP/base.json"
+          # shellcheck disable=SC2086
+          infracost diff --path change/envs/dev $VARS --compare-to "$RUNNER_TEMP/base.json" --format json --out-file "$RUNNER_TEMP/diff.json"
+          infracost output --path "$RUNNER_TEMP/diff.json" --format table --out-file "$RUNNER_TEMP/diff.txt"
+          python3 - "$RUNNER_TEMP/diff.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          f = lambda v: "$%.2f" % float(v or 0)
+          print("## Monthly cost of envs/dev (Infracost, list prices, usage-based charges excluded)")
+          print()
+          print("| | per month |")
+          print("|---|---|")
+          print("| base branch | %s |" % f(d.get("pastTotalMonthlyCost")))
+          print("| with this change | %s |" % f(d.get("totalMonthlyCost")))
+          print("| difference | %s |" % f(d.get("diffTotalMonthlyCost")))
+          PY
+          { echo; echo '<details><summary>Per resource</summary>'; echo; echo '```'; cat "$RUNNER_TEMP/diff.txt"; echo '```'; echo '</details>'; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/diff.txt"
