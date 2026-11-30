@@ -41,6 +41,7 @@ make plan
 make apply
 make test                                      # 11 checks against the live stack
 make demo-alarm                                # break every web instance, watch the alarms fire and clear
+make test-alarm-delivery                       # force one alarm to ALARM and back; CloudWatch must publish both to SNS
 make destroy                                   # stop paying
 ```
 

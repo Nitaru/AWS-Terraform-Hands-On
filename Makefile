@@ -5,7 +5,7 @@ BUCKET ?=
 REGION ?= eu-north-1
 ENV    := envs/dev
 
-.PHONY: check fmt validate scan test-modules bootstrap github-oidc init plan apply test demo-alarm destroy
+.PHONY: check fmt validate scan test-modules bootstrap github-oidc init plan apply test demo-alarm test-alarm-delivery destroy
 
 check: fmt validate scan test-modules   ## everything CI runs, no AWS needed
 
@@ -45,6 +45,8 @@ test:
 
 demo-alarm:        ## break every web instance and watch the alarms fire and clear (needs the stack up)
 	./scripts/demo-alarm.sh
+test-alarm-delivery: ## force an alarm to ALARM and back; CloudWatch must publish both to SNS (needs the stack up)
+	./scripts/test-alarm-delivery.sh
 
 destroy:
 	cd $(ENV) && terraform destroy
