@@ -41,6 +41,7 @@ make plan
 make apply
 make test                                      # 11 checks against the live stack
 make demo-alarm                                # break every web instance, watch the alarms fire and clear
+make test-alarm-delivery                       # force one alarm to ALARM and back; CloudWatch must publish both to SNS
 make destroy                                   # stop paying
 ```
 
@@ -138,8 +139,21 @@ check settings. I did not find why. **Not covered:** one run each, email only (n
 failed 2 of 11 checks (the SSH hardening ones) because the instances were still being configured; a second run a minute later passed 11 of 11. My first attempt at this script was wrong in three ways (it needed bash 4,
 `ssh` swallowed the second instance's address from stdin, and an alarm left over from the bootstrap hid the start state); all fixed.
 
+**A cheap delivery check, run after any change to the topic, its key or the alarms.** `make test-alarm-delivery` forces one alarm to ALARM
+and back with `aws cloudwatch set-alarm-state` (a real notification through the real topic and key, nothing broken) and passes only if
+CloudWatch's alarm history says "Successfully executed action" for both; "Failed to execute action" fails it. It takes seconds, where
+`demo-alarm` takes about ten minutes. (Suggested by a reader of my write-up.) Checked on 2026-11-30 on a live stack: it passed; with the topic
+switched back to the AWS-managed `alias/aws/sns` key on purpose, both notifications failed and so did the check; with the right key restored it
+passed again, and `terraform plan` showed no drift. It checks that CloudWatch can publish, not that an email arrives: that still needs a
+confirmed subscription and a person reading it.
+
 ## Things that went wrong, and what they taught me
 
+- **An interrupted apply left a resource Terraform did not know about.** My first apply on 2026-11-30 was stopped part-way. The rerun
+  planned 30 resources instead of 45 (state already held the network), and its NAT gateway failed with `Elastic IP address ... is already
+  associated`: the interrupted run had created a NAT gateway that never reached the state file, and it held the address. Found by comparing
+  the gateway IDs in AWS with `terraform state show`, deleted the orphan, re-applied (Terraform replaced its own failed, tainted gateway).
+  The tell was the resource count in the plan; an orphan like that keeps billing and `terraform destroy` would never remove it.
 - **For eleven days the alarms could not reach anyone, and every test I had said they worked.** The alarms changed state correctly and
   `demo-alarm` passed, but each notification failed on the topic's encryption key. The tests checked the alarm, not the delivery. It only showed
   up once a real email was subscribed, and CloudWatch's alarm history named the cause exactly. Fixed with a dedicated KMS key (see Alarm test).
